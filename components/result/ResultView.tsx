@@ -81,10 +81,7 @@ export default function ResultView({
         <h3 className="result-title">품목</h3>
         {model.groups.map((g) => (
           <div className="item-group" key={g.key} data-subtotal={g.subtotal}>
-            <div className="item-group-head">
-              <span>{g.title}</span>
-              <span>{won(g.subtotal)}</span>
-            </div>
+            <div className="item-group-head">{g.title}</div>
             {g.items.map((it) => (
               <div className="item-row" key={it.sku ?? it.name} data-sku={it.sku} data-qty={it.qty} data-amount={it.amount}>
                 <div className="item-main">
@@ -100,6 +97,10 @@ export default function ResultView({
                 <div className="item-amount">{won(it.amount)}</div>
               </div>
             ))}
+            <div className="item-group-foot">
+              <span>합계</span>
+              <span>{won(g.subtotal)}</span>
+            </div>
           </div>
         ))}
       </section>

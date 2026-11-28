@@ -773,21 +773,32 @@ input[type="number"].input {
 }
 
 /* 품목 */
+/* 한 묶음(이름 · 낱개 · 합계)을 회색 박스 하나에 */
+.item-group {
+  padding: 4px 14px 12px;
+  border-radius: 12px;
+  background: var(--surface-2);
+}
 .item-group + .item-group {
-  margin-top: 14px;
+  margin-top: 10px;
 }
 .item-group-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--surface-2);
+  padding: 10px 2px 2px;
   font-size: 13px;
   font-weight: 700;
   color: var(--text-2);
 }
-.item-group-head span:last-child {
+.item-group-foot {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  padding: 10px 2px 0;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 14px;
+  font-weight: 800;
+}
+.item-group-foot span:last-child {
   font-variant-numeric: tabular-nums;
 }
 .item-row {
@@ -798,7 +809,7 @@ input[type="number"].input {
   padding: 10px 2px;
 }
 .item-row + .item-row {
-  border-top: 1px solid #f0f1f3;
+  border-top: 1px solid var(--border);
 }
 .item-main {
   min-width: 0;
@@ -919,6 +930,19 @@ input[type="number"].input {
   font-size: 12px;
   color: var(--muted);
 }
+.lbar-note {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.lbar-caption-point {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--warn-bg);
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--warn-text);
+}
 
 /* T5 변별 조합 */
 .combo-side-head {
@@ -955,10 +979,15 @@ input[type="number"].input {
 .combo-tag {
   padding: 1px 8px;
   border-radius: 999px;
-  background: var(--primary);
-  color: #fff;
   font-size: 11px;
   font-weight: 700;
+  color: #fff;
+}
+.combo-tag.tag-price {
+  background: #ef4444;
+}
+.combo-tag.tag-count {
+  background: #2563eb;
 }
 .combo-text {
   display: block;
@@ -966,16 +995,9 @@ input[type="number"].input {
   font-weight: 700;
 }
 .combo-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 10px;
   margin-top: 2px;
   font-size: 13px;
   color: var(--muted);
-}
-.combo-meta strong {
-  color: var(--text);
 }
 .combo-ok {
   font-size: 12px;
@@ -994,16 +1016,16 @@ input[type="number"].input {
   width: 100%;
   margin-top: 12px;
   padding: 10px;
-  border: 1px solid var(--border);
+  border: 1px solid #bfdbfe;
   border-radius: 10px;
-  background: #fff;
+  background: #eff6ff;
   font-size: 14px;
   font-weight: 700;
-  color: var(--text-2);
+  color: #1d4ed8;
 }
 .combo-toggle:hover {
-  border-color: var(--border-strong);
-  background: var(--surface-2);
+  border-color: #93c5fd;
+  background: #dbeafe;
 }
 .combo-options {
   display: flex;
@@ -1045,6 +1067,10 @@ input[type="number"].input {
   gap: 2px 8px;
   font-size: 12px;
   color: var(--muted);
+}
+.combo-option-rem strong {
+  font-weight: 800;
+  color: var(--text);
 }
 .combo-option-price {
   flex: none;
@@ -1160,21 +1186,6 @@ input[type="number"].input {
   align-items: center;
   gap: 4px;
 }
-.sheet-share {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 999px;
-  background: #fff;
-  font-size: 13px;
-  font-weight: 700;
-  color: var(--text-2);
-}
-.sheet-share:hover {
-  border-color: var(--primary);
-}
 .sheet-body {
   flex: 1;
   padding: 16px;
@@ -1194,20 +1205,6 @@ input[type="number"].input {
   display: grid;
   grid-template-columns: 1fr 1.6fr;
   gap: 8px;
-}
-.toast {
-  position: absolute;
-  left: 50%;
-  bottom: 88px;
-  transform: translateX(-50%);
-  padding: 10px 16px;
-  border-radius: 999px;
-  background: rgba(17, 17, 17, 0.9);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  white-space: nowrap;
-  animation: fade-in 0.15s ease-out;
 }
 @keyframes sheet-up {
   from {
@@ -1284,6 +1281,39 @@ input[type="number"].input {
 }
 .color-option.active .color-desc {
   color: var(--selected-text);
+}
+/* 색온도별 선택 색 (전구색 주황 · 전주백색 아이보리 · 주백색 옅은 노랑 · 주광색 옅은 파랑) */
+.color-option.active[data-color="전구색"] {
+  background: #fff1e6;
+  border-color: #f97316;
+  box-shadow: inset 0 0 0 1px #f97316;
+}
+.color-option.active[data-color="전구색"] .color-desc {
+  color: #c2410c;
+}
+.color-option.active[data-color="전주백색"] {
+  background: #fff7e8;
+  border-color: #f5b453;
+  box-shadow: inset 0 0 0 1px #f5b453;
+}
+.color-option.active[data-color="전주백색"] .color-desc {
+  color: #a16207;
+}
+.color-option.active[data-color="주백색"] {
+  background: #fefce8;
+  border-color: #facc15;
+  box-shadow: inset 0 0 0 1px #facc15;
+}
+.color-option.active[data-color="주백색"] .color-desc {
+  color: #a16207;
+}
+.color-option.active[data-color="주광색"] {
+  background: #eff6ff;
+  border-color: #60a5fa;
+  box-shadow: inset 0 0 0 1px #60a5fa;
+}
+.color-option.active[data-color="주광색"] .color-desc {
+  color: #1d4ed8;
 }
 .color-name {
   font-size: 15px;

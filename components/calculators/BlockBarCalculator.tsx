@@ -10,7 +10,7 @@ import {
   type BlockBarResult,
   type Connection,
 } from "@/lib/calc/blockbar";
-import { formatLengthInput, num, parseLengthInput, won } from "@/lib/format";
+import { formatLengthInput, num, parseLengthInput } from "@/lib/format";
 import type { Cafe24Map } from "@/lib/products";
 import { hrefWith, joinLengths, readParams, splitLengths, type Params } from "@/lib/urlState";
 import { blockBarView } from "@/lib/view/blockbar";
@@ -254,7 +254,6 @@ function BlockBarCalculatorInner({ title, product, thumbs, hint, warn, cafe24, c
         open={wantOpen && !!model}
         onClose={() => setWantOpen(false)}
         purchase={{ lines: calc ? toCartLines(product, calc) : [], map: cafe24 }}
-        shareText={model ? `${title} · ${won(model.total)}` : undefined}
       >
         {model && (
           <ResultView

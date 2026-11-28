@@ -56,6 +56,7 @@ export default function PurchasePanel({ lines, map, addons = [], colorDesc, onBa
                   role="radio"
                   aria-checked={color === c}
                   className={`color-option ${color === c ? "active" : ""}`}
+                  data-color={c}
                   onClick={() => setColor(c)}
                 >
                   <span className="color-name">{c}</span>

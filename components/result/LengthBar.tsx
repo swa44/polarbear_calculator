@@ -32,7 +32,21 @@ export default function LengthBar({ bar, compact }: { bar: LengthBarModel; compa
           </span>
         )}
       </div>
-      {bar.caption && <p className="lbar-caption">{bar.caption}</p>}
+      {bar.caption && (
+        <p className="lbar-caption">
+          {/* "남는 길이 61mm" / "남는 공간 35mm" 부분만 강조 */}
+          {bar.caption.split(/(남는 (?:길이|공간) [\d,]+mm)/).map((part, i) =>
+            i % 2 ? (
+              <strong key={i} className="lbar-caption-point">
+                {part}
+              </strong>
+            ) : (
+              part
+            ),
+          )}
+        </p>
+      )}
+      {bar.note && <p className="lbar-note">{bar.note}</p>}
     </figure>
   );
 }

@@ -143,7 +143,6 @@ function TubeCalculatorInner({ title, product, intro, cafe24, addons, compare, f
   };
 
   const sheetOpen = wantOpen && !!model;
-  const typeLabel = TYPE_OPTIONS.find((o) => o.value === type)?.label;
 
   return (
     <div className={`page calc-page ${type ? "has-sticky" : ""}`}>
@@ -217,7 +216,6 @@ function TubeCalculatorInner({ title, product, intro, cafe24, addons, compare, f
         open={sheetOpen}
         onClose={() => setWantOpen(false)}
         purchase={{ lines: cartLines, map: cafe24, addons, colorDesc: COLOR_DESC_6500 }}
-        shareText={model ? `${title} · ${typeLabel} · ${won(model.total)}` : undefined}
       >
         {model && type && (
           <ResultView
@@ -276,7 +274,6 @@ function ComboSide({
         <ComboTags tags={tags[pick]} />
         <div className="combo-text">{comboText(product, combo)}</div>
         <div className="combo-meta">
-          남는 길이 <strong>{mm(combo.remaining)}</strong>
           {combo.remaining >= DIRECT_WIRE_MIN ? (
             <span className="combo-ok">✓ 전원선 직접 연결 가능</span>
           ) : (
@@ -312,7 +309,7 @@ function ComboSide({
                 <ComboTags tags={tags[idx]} />
                 <span className="combo-text">{comboText(product, c)}</span>
                 <span className="combo-option-rem">
-                  남는 길이 {mm(c.remaining)}
+                  남는 길이 <strong>{mm(c.remaining)}</strong>
                   {c.remaining >= DIRECT_WIRE_MIN && <span className="combo-ok">✓ 직접 연결</span>}
                 </span>
               </span>
@@ -330,7 +327,7 @@ function ComboTags({ tags }: { tags: string[] }) {
   return (
     <span className="combo-tags">
       {tags.map((t) => (
-        <span key={t} className="combo-tag">
+        <span key={t} className={`combo-tag ${t === "최저가" ? "tag-price" : "tag-count"}`}>
           {t}
         </span>
       ))}

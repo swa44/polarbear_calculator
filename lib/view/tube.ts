@@ -16,18 +16,16 @@ import type { LengthBarModel, ResultAlert, ResultModel } from "./types";
 /** 전원선을 직접 연결하려면 필요한 남는 길이 */
 export const DIRECT_WIRE_MIN = 70;
 
-export type ComboTag = "최저가" | "남는 길이 최대" | "개수 최소";
+export type ComboTag = "최저가" | "개수 최소";
 
 /** 조합 목록에서 각 조합의 특징 태그 (조합이 2개 이상일 때만) */
 export function comboTags(combos: Combo[]): ComboTag[][] {
   if (combos.length < 2) return combos.map(() => []);
   const minCost = Math.min(...combos.map((c) => c.cost));
-  const maxRem = Math.max(...combos.map((c) => c.remaining));
   const minPieces = Math.min(...combos.map((c) => c.combo.length));
   return combos.map((c) => {
     const tags: ComboTag[] = [];
     if (c.cost === minCost) tags.push("최저가");
-    if (c.remaining === maxRem) tags.push("남는 길이 최대");
     if (c.combo.length === minPieces) tags.push("개수 최소");
     return tags;
   });
@@ -53,7 +51,13 @@ export function comboBar(product: TubeProduct, title: string, space: number, com
     total: space,
     segments: pieces.map((label) => ({ length: byLabel[label].length, label, kind: "light" as const })),
     leftover: combo.remaining,
-    caption: `등기구 ${mm(combo.used)} · 남는 길이 ${mm(combo.remaining)}`,
+    caption: `등기구 실제 길이 ${mm(combo.used)} · 남는 길이 ${mm(combo.remaining)}`,
+    // "1,160mm × 2 + 560mm × 1"
+    note: product.sizes
+      .map((s) => ({ s, n: combo.combo.filter((l) => l === s.label).length }))
+      .filter((x) => x.n > 0)
+      .map((x) => `${mm(x.s.length)} × ${x.n}`)
+      .join(" + "),
   };
 }
 
@@ -73,12 +77,11 @@ export function tubeView(product: TubeProduct, type: InstallType, lists: ComboLi
     product,
     lists.map((l, i) => comboToCounts(product, l.combos[picks[i] ?? 0] ?? l.combos[0])),
   );
-  const real = Object.fromEntries(product.sizes.map((s) => [`${product.skuPrefix}-${s.label}`, s.length]));
   const groups = groupLines(countsToCartLines(product, counts), {
-    lightTitle: "등기구",
+    // "남영 디밍 T5" → "디밍T5", "누빔 T5" → "누빔T5", "T3"
+    lightTitle: product.name.replace(/^남영\s*/, "").replace(/\s+/g, ""),
     classify: () => "light",
     nameOf: (l) => `${l.name.replace(`${product.name} `, "")}mm`,
-    specOf: (sku) => (real[sku] ? `실제 ${mm(real[sku])}` : undefined),
   });
 
   const def = INSTALL_TYPES[type];

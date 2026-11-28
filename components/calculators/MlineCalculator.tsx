@@ -13,7 +13,7 @@ import {
   type Spec,
   type WireType,
 } from "@/lib/calc/mline";
-import { formatLengthInput, num, parseLengthInput, won } from "@/lib/format";
+import { formatLengthInput, num, parseLengthInput } from "@/lib/format";
 import type { Cafe24Map } from "@/lib/products";
 import { joinLengths, readParams, splitLengths } from "@/lib/urlState";
 import { mlineView } from "@/lib/view/mline";
@@ -258,7 +258,6 @@ function MlineCalculatorInner({ prices, cafe24, fromUrl }: Props & { fromUrl: bo
         open={wantOpen && !!model}
         onClose={() => setWantOpen(false)}
         purchase={{ lines: r ? toCartLines(r, prices) : [], map: cafe24, colorDesc: COLOR_DESC_6500 }}
-        shareText={model ? `매립라인조명 계산 결과 · ${won(model.total)}` : undefined}
       >
         {model && <ResultView model={model} />}
       </ResultSheet>

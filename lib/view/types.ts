@@ -43,6 +43,8 @@ export type LengthBarModel = {
   leftover: number;
   /** 막대 아래 설명 */
   caption?: string;
+  /** 설명 아래 줄 (T5·T3: 실제 길이 구성 "1,160mm × 2 + 560mm × 1") */
+  note?: string;
 };
 
 export type InfoRow = { label: string; value: string; sub?: string };

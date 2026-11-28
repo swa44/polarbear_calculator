@@ -12,18 +12,15 @@ type Props = {
   children: ReactNode;
   /** 있으면 하단에 "장바구니 담기" 버튼 (카페24 매핑이 없으면 숨김) */
   purchase?: PurchaseInfo;
-  /** 공유할 때 함께 보낼 문구 (예: "남영 디밍 T5 계산 결과 · 47,700원") */
-  shareText?: string;
 };
 
 /**
  * 계산 결과 시트 (모바일: 아래에서 올라오는 시트, PC: 가운데 창)
  * "장바구니 담기"는 새 창을 겹쳐 띄우지 않고 같은 시트 안에서 다음 화면으로 넘어간다.
  */
-export default function ResultSheet({ open, onClose, children, purchase, shareText }: Props) {
+export default function ResultSheet({ open, onClose, children, purchase }: Props) {
   useScrollLock(open);
   const [view, setView] = useState<"result" | "purchase">("result");
-  const [toast, setToast] = useState<string | null>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const canBuy = !!purchase && purchase.lines.length > 0 && Object.keys(purchase.map).length > 0;
 
@@ -55,27 +52,6 @@ export default function ResultSheet({ open, onClose, children, purchase, shareTe
     };
   }, [open]);
 
-  const share = async () => {
-    const url = window.location.href;
-    const title = document.title;
-    const mobile = window.matchMedia("(pointer: coarse)").matches;
-    if (mobile && navigator.share) {
-      try {
-        await navigator.share({ title, text: shareText, url });
-      } catch {
-        /* 사용자가 취소 */
-      }
-      return;
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      setToast("결과 링크를 복사했어요");
-    } catch {
-      setToast("주소창의 링크를 복사해 보내주세요");
-    }
-    setTimeout(() => setToast(null), 2200);
-  };
-
   if (!open) return null;
   const buying = view === "purchase" && canBuy;
   return (
@@ -99,15 +75,6 @@ export default function ResultSheet({ open, onClose, children, purchase, shareTe
           ) : null}
           <h2>{buying ? "장바구니 담기" : "계산 결과"}</h2>
           <div className="sheet-header-actions">
-            {!buying && (
-              <button type="button" className="sheet-share" onClick={share}>
-                <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M8.5 11.5a3.5 3.5 0 0 0 5 0l2.5-2.5a3.5 3.5 0 0 0-5-5l-1 1" />
-                  <path d="M11.5 8.5a3.5 3.5 0 0 0-5 0L4 11a3.5 3.5 0 0 0 5 5l1-1" />
-                </svg>
-                링크 공유
-              </button>
-            )}
             <button type="button" className="modal-close" aria-label="닫기" onClick={close}>
               ✕
             </button>
@@ -132,11 +99,6 @@ export default function ResultSheet({ open, onClose, children, purchase, shareTe
               )}
             </div>
           </>
-        )}
-        {toast && (
-          <div className="toast" role="status">
-            {toast}
-          </div>
         )}
       </div>
     </div>
