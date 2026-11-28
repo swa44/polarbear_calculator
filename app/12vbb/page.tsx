@@ -20,7 +20,7 @@ export default async function Page() {
 
   return (
     <BlockBarCalculator
-      title="블럭바 12V 계산기"
+      title="12V 블럭바 자동계산기"
       product={product}
       cafe24={cafe24}
       thumbs={{
@@ -34,20 +34,12 @@ export default async function Page() {
           <br />※ 남는 공간은 규격 특성상 <strong>항상 50~99mm</strong>가 됩니다.
         </>
       }
-      modalBody={
-        <>
-          <p style={{ margin: "0 0 10px" }}>
-            <strong>3M이상 직렬연결은 12V 특성상 빛 흐려짐으로 인해 권장하지 않습니다.</strong>
-          </p>
-          <p style={{ margin: 0 }}>
-            병렬연결 하시거나, <strong>24V 제품</strong>을 이용해주세요.
-          </p>
-        </>
-      }
-      modalLink={{
-        href: "https://mkt.shopping.naver.com/link/686e1fe1f8b0c76a553b55c0",
-        label: "24V 블럭바 보러가기",
+      warn={{
+        title: "3m 넘는 직렬연결은 권장하지 않아요",
+        body: "12V 특성상 끝으로 갈수록 빛이 흐려질 수 있어요. 병렬로 나누거나 24V 블럭바를 이용해 주세요.",
+        link: { path: "/24vbb", label: "같은 길이로 24V 블럭바 계산하기" },
       }}
+      compare={[{ label: "24V 블럭바", path: "/24vbb" }]}
     />
   );
 }

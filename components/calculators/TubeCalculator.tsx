@@ -1,112 +1,163 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
-import { hideKeyboard } from "@/lib/hideKeyboard";
-import ResultSheet, { useScrollLock } from "@/components/ResultSheet";
-import { ChevronRight, PageHead } from "@/components/ui";
-import type { Addon, Cafe24Map } from "@/lib/products";
-import { Section, SummaryCard, won } from "./ResultParts";
+import { COLOR_DESC_6500 } from "@/lib/cafe24";
 import {
   calculate,
   comboToCounts,
   countsToCartLines,
-  formatRealLengths,
   INSTALL_TYPES,
-  priceFromCounts,
   sumCounts,
   type CalcResult,
-  type Combo,
+  type ComboList,
   type InstallType,
   type TubeProduct,
 } from "@/lib/calc/tube";
-import { COLOR_DESC_6500 } from "@/lib/cafe24";
+import { formatLengthInput, mm, num, parseLengthInput, won } from "@/lib/format";
+import type { Addon, Cafe24Map } from "@/lib/products";
+import { hrefWith, joinLengths, readParams, splitLengths } from "@/lib/urlState";
+import { comboBar, comboPrice, comboTags, comboText, DIRECT_WIRE_MIN, sideSpace, sideTitle, tubeView } from "@/lib/view/tube";
+import ResultSheet from "@/components/ResultSheet";
+import ResultView from "@/components/result/ResultView";
+import LengthBar from "@/components/result/LengthBar";
+import { PageHead } from "@/components/ui";
+import LengthField from "@/components/calc/LengthField";
+import MethodPicker from "@/components/calc/MethodPicker";
+import StickyTotal from "@/components/calc/StickyTotal";
+import { useCalcKey, useDebounced, useUrlSync } from "@/components/calc/hooks";
 
-type Intro =
-  | { kind: "youtube"; videoId: string }
-  | { kind: "image"; src: string; alt: string };
+type Intro = { kind: "youtube"; videoId: string } | { kind: "image"; src: string; alt: string };
 
 type Props = {
   title: string;
   product: TubeProduct;
-  /** 카페24 옵션 매핑 (구매하러 가기) */
+  /** 카페24 옵션 매핑 (장바구니 담기) */
   cafe24: Cafe24Map;
-  /** 구매 확인창에서 고르는 추가 품목 (양방향 연결잭) */
+  /** 장바구니 단계에서 고르는 추가 품목 (양방향 연결잭 등) */
   addons?: Addon[];
   intro: Intro;
+  /** 같은 길이로 계산해 볼 다른 계산기 */
+  compare?: { label: string; path: string }[];
 };
 
-const TYPE_BUTTONS: { type: InstallType; label: string }[] = [
-  { type: "straight", label: "ㅡ자 간접박스" },
-  { type: "L", label: "ㄱ자 간접박스" },
-  { type: "square", label: "ㅁ자 간접박스(우물천장)" },
+const TYPE_OPTIONS: { value: InstallType; label: string }[] = [
+  { value: "straight", label: "ㅡ자 간접박스" },
+  { value: "L", label: "ㄱ자 간접박스" },
+  { value: "square", label: "ㅁ자 간접박스 (우물천장)" },
 ];
 
-/** 숫자만 남기고 천 단위 쉼표 */
-function formatInput(v: string): string {
-  const digits = v.replace(/[^0-9]/g, "");
-  return digits ? digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",") : "";
+/** 한 변 최대 길이 (조합 수가 너무 많아지지 않도록) */
+const MAX_LEN = 30000;
+
+const isType = (v: string | null): v is InstallType => !!v && v in INSTALL_TYPES;
+
+type Evaluated = { errors: (string | null)[]; result: CalcResult | null };
+
+function evaluate(product: TubeProduct, type: InstallType | null, inputs: string[]): Evaluated {
+  if (!type) return { errors: [], result: null };
+  const shortest = Math.min(...product.sizes.map((s) => s.length));
+  const nums = inputs.map(parseLengthInput);
+  const errors = nums.map((n) => {
+    if (isNaN(n) || n <= 0) return "길이를 입력해주세요";
+    if (n > MAX_LEN) return `한 변은 ${num(MAX_LEN)}mm까지 계산할 수 있어요`;
+    if (n < shortest) return `가장 짧은 등기구가 ${num(shortest)}mm라서 그보다 길어야 해요`;
+    return null;
+  });
+  if (errors.some(Boolean)) return { errors, result: null };
+  return { errors, result: calculate(product, type, nums) };
 }
 
-function TubeCalculatorInner({ title, product, intro, cafe24, addons }: Props) {
-  const [type, setType] = useState<InstallType | null>(null);
-  const [inputs, setInputs] = useState<string[]>([]);
-  const [result, setResult] = useState<CalcResult | null>(null);
-  const [selections, setSelections] = useState<Record<string, number>>({});
-  const [modalSide, setModalSide] = useState<string | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
+const keyOf = (type: InstallType | null, inputs: string[]) => `${type ?? ""}|${inputs.join("|")}`;
+
+function TubeCalculatorInner({ title, product, intro, cafe24, addons, compare, fromUrl }: Props & { fromUrl: boolean }) {
+  // 주소창 쿼리(?type=L&len=2800,1500&pick=0,2)에서 처음 값을 읽는다
+  const [initial] = useState(() => {
+    const q = fromUrl ? readParams() : new URLSearchParams();
+    const t = q.get("type");
+    const type = isType(t) ? t : null;
+    const inputs = type ? splitLengths(q.get("len"), INSTALL_TYPES[type].sides.length, formatLengthInput) : [];
+    const picks = (q.get("pick") ?? "").split(",").map((v) => Number(v) || 0);
+    const ok = !!evaluate(product, type, inputs).result?.ok;
+    return { type, inputs, picks, ok };
+  });
+
+  const [type, setType] = useState<InstallType | null>(initial.type);
+  const [inputs, setInputs] = useState<string[]>(initial.inputs);
+  const [touched, setTouched] = useState<boolean[]>([]);
+  const [submitted, setSubmitted] = useState(initial.ok);
+  const [wantOpen, setWantOpen] = useState(initial.ok);
+
+  const [debouncedKey, flush] = useDebounced(keyOf(type, inputs));
+  const { errors, result } = useMemo(() => {
+    const [t, ...rest] = debouncedKey.split("|");
+    return evaluate(product, isType(t) ? t : null, rest);
+  }, [product, debouncedKey]);
+  const lists: ComboList[] = result?.ok ? result.lists : [];
+
+  // 변별 선택 조합 (입력이 바뀌면 다시 최저가부터)
+  const [sel, setSel] = useState({ key: keyOf(initial.type, initial.inputs), picks: initial.picks });
+  const picks = lists.map((l, i) => {
+    const p = sel.key === debouncedKey ? (sel.picks[i] ?? 0) : 0;
+    return p < l.combos.length ? p : 0;
+  });
+  const setPick = (side: number, idx: number) =>
+    setSel({ key: debouncedKey, picks: lists.map((_, i) => (i === side ? idx : picks[i])) });
+
+  // (React Compiler가 알아서 메모이즈하므로 직접 useMemo 하지 않는다)
+  const model = type && lists.length ? tubeView(product, type, lists, picks) : null;
+  const cartLines = lists.length
+    ? countsToCartLines(product, sumCounts(product, lists.map((l, i) => comboToCounts(product, l.combos[picks[i]]))))
+    : [];
+
+  // 입력값 → 주소창 (새로고침·공유·다른 계산기로 넘기기)
+  const lenParam = joinLengths(inputs);
+  const pickParam = picks.some((p) => p > 0) ? picks.join(",") : undefined;
+  useUrlSync(fromUrl, type ? { type, len: lenParam, pick: pickParam } : {});
 
   const chooseType = (t: InstallType) => {
+    // 바꿔도 이미 입력한 길이는 앞에서부터 그대로 둔다
+    setInputs((prev) => INSTALL_TYPES[t].sides.map((_, i) => prev[i] ?? ""));
     setType(t);
-    setInputs(INSTALL_TYPES[t].sides.map(() => ""));
-    setResult(null);
-    setSelections({});
+    setTouched([]);
+    setSubmitted(false);
+    setWantOpen(false);
   };
 
-  const goHome = () => {
-    setType(null);
-    setInputs([]);
-    setResult(null);
-    setSelections({});
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  const openResult = () => {
+    flush();
+    setSubmitted(true);
+    const now = evaluate(product, type, inputs);
+    if (now.result?.ok) setWantOpen(true);
+    else {
+      const first = now.errors.findIndex(Boolean);
+      if (first >= 0) document.getElementById(`len-${first}`)?.focus();
+    }
   };
 
-  const onCalculate = () => {
-    hideKeyboard();
-    if (!type) return;
-    const lengths = inputs.map((v) => {
-      const n = parseInt(v.replace(/,/g, ""), 10);
-      return isNaN(n) ? null : n;
-    });
-    const r = calculate(product, type, lengths);
-    setResult(r);
-    setSelections(r.ok ? Object.fromEntries(r.lists.map((l) => [l.sideId, 0])) : {});
-    setSheetOpen(r.ok);
+  const reset = () => {
+    setInputs((prev) => prev.map(() => ""));
+    setTouched([]);
+    setSubmitted(false);
+    setWantOpen(false);
+    document.getElementById("len-0")?.focus();
   };
 
-  // 선택된 조합 합산
-  const totals = useMemo(() => {
-    if (!result?.ok) return null;
-    const counts = sumCounts(
-      product,
-      result.lists.map((l) => comboToCounts(product, l.combos[selections[l.sideId] ?? 0])),
-    );
-    return { counts, cost: priceFromCounts(product, counts) };
-  }, [product, result, selections]);
-
-  // 조합 변경 모달 열려 있을 때 배경 스크롤 막기
-  useScrollLock(modalSide !== null);
-
-  const modalList = result?.ok ? result.lists.find((l) => l.sideId === modalSide) : undefined;
+  const sheetOpen = wantOpen && !!model;
+  const typeLabel = TYPE_OPTIONS.find((o) => o.value === type)?.label;
 
   return (
-    <div className="page calc-page">
+    <div className={`page calc-page ${type ? "has-sticky" : ""}`}>
       <PageHead title={title} />
 
-      {type === null ? (
-        /* ▣ 타입 선택 */
-        <section className="card">
-          {intro.kind === "youtube" ? (
+      <MethodPicker
+        label="설치 타입"
+        title="설치 타입 선택"
+        desc="먼저 설치 타입을 선택해주세요."
+        options={TYPE_OPTIONS}
+        value={type}
+        onChange={chooseType}
+        intro={
+          intro.kind === "youtube" ? (
             <div className="media yt-embed">
               <iframe
                 src={`https://www.youtube.com/embed/${intro.videoId}?enablejsapi=1`}
@@ -120,220 +171,178 @@ function TubeCalculatorInner({ title, product, intro, cafe24, addons }: Props) {
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={intro.src} alt={intro.alt} />
             </div>
-          )}
-          <h2 className="section-title">설치 타입 선택</h2>
-          <p className="section-desc">먼저 설치 타입을 선택해주세요.</p>
-          <div className="option-list">
-            {TYPE_BUTTONS.map((b) => (
-              <button key={b.type} type="button" className="option-btn" onClick={() => chooseType(b.type)}>
-                {b.label}
-                <ChevronRight />
-              </button>
-            ))}
-          </div>
-        </section>
-      ) : (
-        /* ▣ 길이 입력 */
-        <section className="card">
-          <div className="chip-stack">
-            <span className="chip-label">설치 타입</span>
-            <span className="chip">{TYPE_BUTTONS.find((b) => b.type === type)?.label}</span>
-          </div>
+          )
+        }
+      />
 
-          <h2 className="section-title" style={{ marginTop: 24 }}>설치할 공간의 길이를 mm 단위로 입력해주세요.</h2>
-
+      {type && (
+        <section className="card step-in">
+          <h2 className="section-title">설치할 공간의 길이를 입력해주세요</h2>
+          <p className="section-desc">입력하면 아래에서 금액이 바로 계산돼요.</p>
           <div className="fields">
             {INSTALL_TYPES[type].sides.map((side, i) => (
-              <div className="field" key={side.id}>
-                <label htmlFor={`lengthInput${i + 1}`} className="sr-only">
-                  {side.label} 길이
-                </label>
-                <div className="input-wrap">
-                  <input
-                    type="text"
-                    id={`lengthInput${i + 1}`}
-                    className="input"
-                    inputMode="numeric"
-                    placeholder="길이를 입력해주세요"
-                    value={inputs[i] ?? ""}
-                    onChange={(e) => {
-                      const next = [...inputs];
-                      next[i] = formatInput(e.target.value);
-                      setInputs(next);
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        e.preventDefault();
-                        onCalculate();
-                      }
-                    }}
-                  />
-                  <span className="unit">mm</span>
-                </div>
-              </div>
+              <LengthField
+                key={side.id}
+                id={`len-${i}`}
+                label={type === "straight" ? "전체 길이" : `${side.label}변 길이`}
+                value={inputs[i] ?? ""}
+                onChange={(v) => {
+                  setInputs((prev) => prev.map((p, j) => (j === i ? v : p)));
+                  setWantOpen(false);
+                }}
+                onBlur={() => setTouched((t) => Object.assign([...t], { [i]: !!inputs[i] }))}
+                onEnter={openResult}
+                error={(touched[i] || submitted) && debouncedKey === keyOf(type, inputs) ? errors[i] : null}
+              />
             ))}
           </div>
-
           <div className="actions">
-            <button type="button" className="btn btn-primary" onClick={onCalculate}>
-              계산하기
-            </button>
-            {result?.ok && !sheetOpen && (
-              <button type="button" className="btn btn-secondary" onClick={() => setSheetOpen(true)}>
-                계산 결과 다시 보기
-              </button>
-            )}
-            <button type="button" className="btn btn-secondary" onClick={goHome}>
-              처음으로
+            <button type="button" className="btn btn-ghost btn-sm" onClick={reset}>
+              다시 입력
             </button>
           </div>
         </section>
       )}
 
-      {type !== null && result && !result.ok && <p className="no-data">{result.message}</p>}
+      {type && (
+        <StickyTotal
+          total={model?.total ?? null}
+          summary={model?.summary}
+          message="길이를 입력하면 바로 계산돼요"
+          onOpen={openResult}
+        />
+      )}
 
       <ResultSheet
-        open={sheetOpen && !!result?.ok}
-        onClose={() => setSheetOpen(false)}
-        purchase={{ lines: totals ? countsToCartLines(product, totals.counts) : [], map: cafe24, addons, colorDesc: COLOR_DESC_6500 }}
+        open={sheetOpen}
+        onClose={() => setWantOpen(false)}
+        purchase={{ lines: cartLines, map: cafe24, addons, colorDesc: COLOR_DESC_6500 }}
+        shareText={model ? `${title} · ${typeLabel} · ${won(model.total)}` : undefined}
       >
-        <div className="result">
-          {result?.ok && totals && (
-            <>
-              <SummaryCard
-                label="총 필요 수량 & 비용 (선택 조합 합산)"
-                total={totals.cost}
-                rows={product.sizes
-                  .filter((sz) => totals.counts[sz.label] > 0)
-                  .map((sz) => ({
-                    label: `${sz.label}mm : ${totals.counts[sz.label]}개`,
-                    amount: sz.price * totals.counts[sz.label],
-                  }))}
+        {model && type && (
+          <ResultView
+            model={model}
+            compare={compare?.map((c) => ({ label: c.label, href: hrefWith(c.path, { type, len: lenParam }) }))}
+          >
+            {lists.map((l, i) => (
+              <ComboSide
+                key={l.sideId}
+                product={product}
+                title={sideTitle(type, i)}
+                list={l}
+                pick={picks[i]}
+                onPick={(idx) => setPick(i, idx)}
               />
-
-              <div className="info-box">
-                <p className="info-lead">
-                  기본적으로 가장 저렴한 조합이 선택되어 있습니다. 아래 목록을 누르면 여유 치수와 비용이 다른 다양한
-                  조합을 확인하실 수 있습니다. 모든 옵션은 설치가 가능합니다.
-                </p>
-                <div className="info-tip-title">💡 선택 팁</div>
-                <ul className="info-tips">
-                  <li>
-                    <strong>전원선 직접 연결:</strong> 여유 치수 70mm 이상 필수
-                  </li>
-                  <li>
-                    <strong>커넥터 분리 후 연결:</strong> 모든 사이즈 자유 선택 가능
-                  </li>
-                </ul>
-              </div>
-
-              {result.lists.map((l) => (
-                <Section key={l.sideId} title={l.title}>
-                  {l.fallback && (
-                    <p className="section-note">
-                      {INSTALL_TYPES[type!].minRem}~{INSTALL_TYPES[type!].maxRem}mm 사이로 남는 조합이 없어 가장 가까운
-                      조합을 보여드립니다.
-                    </p>
-                  )}
-                  <div className="combo-selected">
-                    <ComboDetail
-                      product={product}
-                      combo={l.combos[selections[l.sideId] ?? 0]}
-                      index={selections[l.sideId] ?? 0}
-                    />
-                  </div>
-                  <button
-                    type="button"
-                    className="btn btn-change btn-sm mt-2"
-                    onClick={() => setModalSide(l.sideId)}
-                  >
-                    변경
-                  </button>
-                </Section>
-              ))}
-            </>
-          )}
-        </div>
+            ))}
+          </ResultView>
+        )}
       </ResultSheet>
-
-      {/* 조합 선택 모달 */}
-      {modalList && (
-        <div
-          className="modal"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setModalSide(null);
-          }}
-        >
-          <div className="modal-content">
-            <div className="modal-header">
-              <h3>{modalList.title}</h3>
-              <button type="button" className="modal-close" aria-label="닫기" onClick={() => setModalSide(null)}>
-                ✕
-              </button>
-            </div>
-            <div className="modal-body">
-              {modalList.combos.map((c, idx) => (
-                <div
-                  key={idx}
-                  className={`modal-option ${idx === selections[modalList.sideId] ? "active" : ""}`}
-                  onClick={() => {
-                    setSelections((s) => ({ ...s, [modalList.sideId]: idx }));
-                    setModalSide(null);
-                  }}
-                >
-                  <ComboDetail product={product} combo={c} index={idx} />
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
 
-function ComboDetail({
+/** 한 변의 조합: 설치 모습 + 선택 조합 + "다른 조합 보기" (모달 없이 그 자리에서 펼침) */
+function ComboSide({
   product,
-  combo,
-  index,
+  title,
+  list,
+  pick,
+  onPick,
 }: {
   product: TubeProduct;
-  combo: Combo;
-  index: number;
+  title: string;
+  list: ComboList;
+  pick: number;
+  onPick: (idx: number) => void;
 }) {
-  const cm = comboToCounts(product, combo);
+  const [open, setOpen] = useState(false);
+  const tags = comboTags(list.combos);
+  const combo = list.combos[pick];
+  const space = sideSpace(list);
+  const others = list.combos.length - 1;
+
   return (
-    <div className="combo">
-      <div className="combo-head">
-        <span className="combo-rank">선택{index + 1}</span>
-        <span className="remaining-box">여유치수 {combo.remaining}mm</span>
+    <section className="card result-section combo-side">
+      <div className="combo-side-head">
+        <h3>
+          {title} <span className="combo-side-len">{mm(space)}</span>
+        </h3>
+        <strong>{won(comboPrice(product, combo))}</strong>
       </div>
-      <div className="combo-chips">
-        {product.sizes
-          .filter((sz) => cm[sz.label] > 0)
-          .map((sz) => (
-            <span className="combo-chip" key={sz.label}>
-              {sz.label}mm : {cm[sz.label]}개
-            </span>
+
+      <LengthBar compact bar={comboBar(product, title, space, combo)} />
+
+      <div className="combo-current">
+        <ComboTags tags={tags[pick]} />
+        <div className="combo-text">{comboText(product, combo)}</div>
+        <div className="combo-meta">
+          남는 길이 <strong>{mm(combo.remaining)}</strong>
+          {combo.remaining >= DIRECT_WIRE_MIN ? (
+            <span className="combo-ok">✓ 전원선 직접 연결 가능</span>
+          ) : (
+            <span className="combo-no">커넥터 분리 연결</span>
+          )}
+        </div>
+      </div>
+
+      {others > 0 && (
+        <button type="button" className="combo-toggle" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+          {open ? "접기" : `다른 조합 보기 (${others}개)`}
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d={open ? "m5 12 5-5 5 5" : "m5 8 5 5 5-5"} />
+          </svg>
+        </button>
+      )}
+
+      {open && (
+        <div className="combo-options" role="radiogroup" aria-label={`${title} 조합`}>
+          {list.combos.map((c, idx) => (
+            <button
+              key={idx}
+              type="button"
+              role="radio"
+              aria-checked={idx === pick}
+              className={`combo-option ${idx === pick ? "active" : ""}`}
+              onClick={() => {
+                onPick(idx);
+                setOpen(false);
+              }}
+            >
+              <span className="combo-option-main">
+                <ComboTags tags={tags[idx]} />
+                <span className="combo-text">{comboText(product, c)}</span>
+                <span className="combo-option-rem">
+                  남는 길이 {mm(c.remaining)}
+                  {c.remaining >= DIRECT_WIRE_MIN && <span className="combo-ok">✓ 직접 연결</span>}
+                </span>
+              </span>
+              <span className="combo-option-price">{won(comboPrice(product, c))}</span>
+            </button>
           ))}
-      </div>
-      <div className="combo-meta">
-        (실제: {formatRealLengths(product, cm)}) <span className="sep">/</span> 총 사용 {combo.used}mm
-      </div>
-      <div className="combo-foot">
-        <span>예상 비용</span>
-        <strong>{won(priceFromCounts(product, cm))}</strong>
-      </div>
-    </div>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function ComboTags({ tags }: { tags: string[] }) {
+  if (!tags.length) return null;
+  return (
+    <span className="combo-tags">
+      {tags.map((t) => (
+        <span key={t} className="combo-tag">
+          {t}
+        </span>
+      ))}
+    </span>
   );
 }
 
 /**
- * 링크로 새로 들어올 때마다 처음 화면(방식 선택)부터 시작한다.
- * cacheComponents 사용 시 Next.js가 떠난 페이지의 상태를 보존하므로 bfcacheId를 key로 써서 초기화한다.
- * (브라우저 뒤로/앞으로 가기에서는 bfcacheId가 그대로라 입력하던 상태가 유지된다)
+ * 링크로 새로 들어올 때마다 처음 화면부터 시작하고, 주소에 입력값이 있으면 그 값으로 채운다.
+ * (브라우저 뒤로/앞으로 가기에서는 입력하던 상태가 유지된다)
  */
 export default function TubeCalculator(props: Props) {
-  const { bfcacheId } = useRouter();
-  return <TubeCalculatorInner key={bfcacheId} {...props} />;
+  const { key, hydrated } = useCalcKey();
+  return <TubeCalculatorInner key={key} {...props} fromUrl={hydrated} />;
 }

@@ -20,7 +20,7 @@ export default async function Page() {
 
   return (
     <BlockBarCalculator
-      title="블럭바 24V 계산기"
+      title="24V 블럭바 자동계산기"
       product={product}
       cafe24={cafe24}
       thumbs={{
@@ -35,14 +35,11 @@ export default async function Page() {
           경우 <strong>100~140mm</strong> 범위로 맞춥니다.
         </>
       }
-      modalBody={
-        <>
-          <p style={{ margin: "0 0 10px" }}>
-            <strong>5M 이상 직렬 연결은 빛 흐려짐 등의 이유로 권장하지 않습니다.</strong>
-          </p>
-          <p style={{ margin: 0 }}>병렬 연결을 고려해 주세요.</p>
-        </>
-      }
+      warn={{
+        title: "5m 넘는 직렬연결은 권장하지 않아요",
+        body: "빛 흐려짐 등의 이유로 병렬연결을 권장해요.",
+      }}
+      compare={[{ label: "12V 블럭바", path: "/12vbb" }]}
     />
   );
 }

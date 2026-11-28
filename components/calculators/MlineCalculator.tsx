@@ -1,26 +1,29 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
+import { useMemo, useState } from "react";
 import { asset } from "@/lib/basePath";
+import { COLOR_DESC_6500 } from "@/lib/cafe24";
 import {
   calculate,
   CONNECTION_LABELS,
-  fmt,
   toCartLines,
   type ConnectionType,
+  type MlineCalcResult,
   type MlinePrices,
-  type MlineResult,
   type Spec,
   type WireType,
 } from "@/lib/calc/mline";
-import { hideKeyboard } from "@/lib/hideKeyboard";
-import ResultSheet from "@/components/ResultSheet";
-import type { CartLine } from "@/lib/calc/types";
+import { formatLengthInput, num, parseLengthInput, won } from "@/lib/format";
 import type { Cafe24Map } from "@/lib/products";
-import { KV, Section, SummaryCard } from "./ResultParts";
-import { ChevronRight, PageHead } from "@/components/ui";
-import { COLOR_DESC_6500 } from "@/lib/cafe24";
+import { joinLengths, readParams, splitLengths } from "@/lib/urlState";
+import { mlineView } from "@/lib/view/mline";
+import ResultSheet from "@/components/ResultSheet";
+import ResultView from "@/components/result/ResultView";
+import { PageHead } from "@/components/ui";
+import LengthField from "@/components/calc/LengthField";
+import MethodPicker from "@/components/calc/MethodPicker";
+import StickyTotal from "@/components/calc/StickyTotal";
+import { useCalcKey, useDebounced, useUrlSync } from "@/components/calc/hooks";
 
 const SAMPLE_IMAGES: Record<ConnectionType, string> = {
   serial: asset("/mline/sample-serial.jpg"),
@@ -28,142 +31,150 @@ const SAMPLE_IMAGES: Record<ConnectionType, string> = {
   square: asset("/mline/sample-square.jpg"),
 };
 
-type Lengths = { length: string; a: string; b: string };
-const EMPTY_LENGTHS: Lengths = { length: "", a: "", b: "" };
+const CONN_OPTIONS: { value: ConnectionType; label: string }[] = [
+  { value: "serial", label: CONNECTION_LABELS.serial },
+  { value: "parallel", label: CONNECTION_LABELS.parallel },
+  { value: "square", label: CONNECTION_LABELS.square },
+];
+
+const LENGTH_LABELS: Record<ConnectionType, string[]> = {
+  serial: ["전체 길이"],
+  parallel: ["A변 길이", "B변 길이"],
+  square: ["A변 길이 (마주 보는 2개 변)", "B변 길이 (마주 보는 2개 변)"],
+};
+
+const MAX_LEN = 100000;
+
+const isConn = (v: string | null): v is ConnectionType => v === "serial" || v === "parallel" || v === "square";
+const isSpec = (v: string | null): v is Spec => v === "40" || v === "60";
+const isWire = (v: string | null): v is WireType => v === "wire1" || v === "wire10" || v === "mixed";
+const sidesOf = (c: ConnectionType) => (c === "serial" ? 1 : 2);
+
+type State = { conn: ConnectionType | null; spec: Spec | null; wire: WireType | null; inputs: string[] };
+type Evaluated = {
+  specError: string | null;
+  wireError: string | null;
+  errors: (string | null)[];
+  result: MlineCalcResult | null;
+};
+
+function lengthError(v: string): string | null {
+  const n = parseLengthInput(v);
+  if (isNaN(n) || n <= 0) return "길이를 입력해주세요";
+  if (n > MAX_LEN) return `${num(MAX_LEN)}mm까지 계산할 수 있어요`;
+  if (n % 100 !== 0) {
+    const lo = Math.floor(n / 100) * 100;
+    const hi = lo + 100;
+    return `100mm 단위로 입력해주세요 (${lo > 0 ? `${num(lo)} 또는 ` : ""}${num(hi)})`;
+  }
+  return null;
+}
+
+function evaluate(s: State, prices: MlinePrices): Evaluated {
+  const empty = { specError: null, wireError: null, errors: [], result: null };
+  if (!s.conn) return empty;
+  const specError = s.spec ? null : "규격을 선택해주세요";
+  const wireError = s.wire ? null : "전원선 종류를 선택해주세요";
+  const errors = s.inputs.map(lengthError);
+  if (specError || wireError || errors.some(Boolean)) return { specError, wireError, errors, result: null };
+  const raw = s.inputs.map((v) => v.replace(/[^0-9]/g, ""));
+  const result = calculate(
+    {
+      connectionType: s.conn,
+      spec: s.spec,
+      wireType: s.wire,
+      ...(s.conn === "serial" ? { length: raw[0] } : { a: raw[0], b: raw[1] }),
+    },
+    prices,
+  );
+  return { specError, wireError, errors, result };
+}
+
+const keyOf = (s: State) => JSON.stringify(s);
 
 type Props = { prices: MlinePrices; cafe24: Cafe24Map };
 
-function MlineCalculatorInner({ prices, cafe24 }: Props) {
-  const [connectionType, setConnectionType] = useState<ConnectionType | null>(null);
-  const [spec, setSpec] = useState<Spec | "">("");
-  const [wireType, setWireType] = useState<WireType | "">("");
-  const [lengths, setLengths] = useState<Lengths>(EMPTY_LENGTHS);
-  const [result, setResult] = useState<MlineResult | null>(null);
-  const [sheetOpen, setSheetOpen] = useState(false);
-
-  // ===== 연결 방식 선택 =====
-  const chooseConnection = (type: ConnectionType) => {
-    setConnectionType(type);
-    setSpec("");
-    setWireType("");
-    setLengths(EMPTY_LENGTHS);
-    setResult(null);
-  };
-
-  // ===== 계산하기 =====
-  const doCalculate = () => {
-    hideKeyboard();
-    const r = calculate({
-      connectionType,
-      spec: spec || null,
-      wireType: wireType || null,
-      ...lengths,
-    }, prices);
-    if (!r.ok) {
-      // 원본: alert 후 해당 입력칸 포커스, 이전 결과는 그대로 둔다
-      alert(r.message);
-      const focusId =
-        r.focus === "length" ? "lengthInput" : r.focus === "a" ? "lengthInputA" : r.focus === "b" ? "lengthInputB" : null;
-      if (focusId) document.getElementById(focusId)?.focus();
-      return;
-    }
-    setResult(r.result);
-    setSheetOpen(true);
-  };
-
-  // 최신 doCalculate를 문서 keydown 핸들러에서 쓰기 위한 ref
-  const calcRef = useRef(doCalculate);
-  useEffect(() => {
-    calcRef.current = doCalculate;
+function MlineCalculatorInner({ prices, cafe24, fromUrl }: Props & { fromUrl: boolean }) {
+  // 주소창 쿼리(?conn=parallel&spec=40&wire=mixed&len=2800,1500)에서 처음 값을 읽는다
+  const [initial] = useState(() => {
+    const q = fromUrl ? readParams() : new URLSearchParams();
+    const c = q.get("conn");
+    const conn = isConn(c) ? c : null;
+    const s = q.get("spec");
+    const w = q.get("wire");
+    const state: State = {
+      conn,
+      spec: isSpec(s) ? s : null,
+      wire: isWire(w) ? w : null,
+      inputs: conn ? splitLengths(q.get("len"), sidesOf(conn), formatLengthInput) : [],
+    };
+    return { state, ok: !!evaluate(state, prices).result?.ok };
   });
 
-  // 숫자 입력칸 또는 규격/전원선 select에서 Enter → 계산
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const active = document.activeElement as HTMLInputElement | HTMLSelectElement | null;
-      const isNumInput = !!active && active.tagName === "INPUT" && active.type === "number";
-      const isSpecSelect =
-        !!active &&
-        active.tagName === "SELECT" &&
-        (active.id === "specSelect" || active.id === "wiringSelect");
-      if (e.key === "Enter" && (isNumInput || isSpecSelect)) {
-        e.preventDefault();
-        calcRef.current();
-      }
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
+  const [state, setState] = useState<State>(initial.state);
+  const { conn, spec, wire, inputs } = state;
+  const [touched, setTouched] = useState<boolean[]>([]);
+  const [submitted, setSubmitted] = useState(initial.ok);
+  const [wantOpen, setWantOpen] = useState(initial.ok);
 
-  // ===== 처음으로 =====
-  const reset = () => {
-    setConnectionType(null);
-    setSpec("");
-    setWireType("");
-    setLengths(EMPTY_LENGTHS);
-    setResult(null);
-    setSheetOpen(false);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+  const currentKey = keyOf(state);
+  const [debouncedKey, flush] = useDebounced(currentKey);
+  const ev = useMemo(() => evaluate(JSON.parse(debouncedKey) as State, prices), [debouncedKey, prices]);
+  const fresh = debouncedKey === currentKey;
+  const r = ev.result?.ok ? ev.result.result : null;
+  const model = useMemo(() => (r ? mlineView(r, prices) : null), [r, prices]);
+
+  // 입력값 → 주소창
+  const lenParam = joinLengths(inputs);
+  useUrlSync(fromUrl, conn ? { conn, spec, wire, len: lenParam } : {});
+
+  const update = (patch: Partial<State>) => {
+    setState((s) => ({ ...s, ...patch }));
+    setWantOpen(false);
   };
 
-  const disabled = !spec;
-  const ph = spec
-    ? "설치공간의 길이를 입력해주세요. (예: 2800) — 100단위"
-    : "먼저 규격(40/60)을 선택하세요.";
+  const chooseConnection = (c: ConnectionType) => {
+    update({ conn: c, inputs: Array.from({ length: sidesOf(c) }, (_, i) => inputs[i] ?? "") });
+    setTouched([]);
+    setSubmitted(false);
+  };
 
-  const lengthInput = (id: string, key: keyof Lengths, label: string) => (
-    <div className="field">
-      <label htmlFor={id}>{label}</label>
-      <div className="input-wrap">
-        <input
-          type="number"
-          id={id}
-          className="input"
-          placeholder={ph}
-          min={100}
-          step={100}
-          disabled={disabled}
-          value={lengths[key]}
-          onChange={(e) => setLengths((l) => ({ ...l, [key]: e.target.value }))}
-        />
-        <span className="unit">mm</span>
-      </div>
-    </div>
-  );
+  const openResult = () => {
+    flush();
+    setSubmitted(true);
+    const now = evaluate(state, prices);
+    if (now.result?.ok) {
+      setWantOpen(true);
+      return;
+    }
+    const first = now.specError ? "specSelect" : now.wireError ? "wiringSelect" : `len-${now.errors.findIndex(Boolean)}`;
+    document.getElementById(first)?.focus();
+  };
+
+  const reset = () => {
+    setState((s) => ({ ...s, spec: null, wire: null, inputs: s.inputs.map(() => "") }));
+    setTouched([]);
+    setSubmitted(false);
+    setWantOpen(false);
+  };
+
+  const showErr = (on: boolean, msg: string | null) => (on && fresh ? msg : null);
 
   return (
-    <div className="page calc-page">
-      <PageHead title="매립라인조명 계산기" />
+    <div className={`page calc-page ${conn ? "has-sticky" : ""}`}>
+      <PageHead title="매립라인조명 자동계산기" />
 
-      {/* 설치 방식 선택 */}
-      {connectionType === null && (
-        <section className="card" id="connectChooser">
-          <h2 className="section-title">설치 방식 선택</h2>
-          <p className="section-desc">먼저 연결 방식을 선택해주세요.</p>
-          <div className="option-list">
-            <button type="button" className="option-btn" id="pickSerial" onClick={() => chooseConnection("serial")}>
-              일자연결
-              <ChevronRight />
-            </button>
-            <button type="button" className="option-btn" id="pickParallel" onClick={() => chooseConnection("parallel")}>
-              ㄱ자연결
-              <ChevronRight />
-            </button>
-            <button type="button" className="option-btn" id="pickSquare" onClick={() => chooseConnection("square")}>
-              ㅁ자연결
-              <ChevronRight />
-            </button>
-          </div>
-        </section>
-      )}
+      <MethodPicker
+        label="설치 방식"
+        title="설치 방식 선택"
+        desc="먼저 연결 방식을 선택해주세요."
+        options={CONN_OPTIONS}
+        value={conn}
+        onChange={chooseConnection}
+      />
 
-      {connectionType !== null && (
-        <section className="card" id="lengthSection">
-          <div className="chip-stack" id="connectionInfo">
-            <span className="chip-label">선택한 설치 방식</span>
-            <span className="chip">{CONNECTION_LABELS[connectionType]}</span>
-          </div>
-
+      {conn && (
+        <section className="card step-in" id="lengthSection">
           {/* 1. 규격 */}
           <div className="guide-img">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -173,22 +184,19 @@ function MlineCalculatorInner({ prices, cafe24 }: Props) {
             <label htmlFor="specSelect">규격 선택</label>
             <select
               id="specSelect"
-              className="input"
-              value={spec}
-              onChange={(e) => {
-                setSpec(e.target.value as Spec | "");
-                // 원본은 규격을 바꾸면 길이 입력칸을 다시 그려서 입력값이 지워진다
-                setLengths(EMPTY_LENGTHS);
-              }}
+              className={`input ${showErr(submitted, ev.specError) ? "input-error" : ""}`}
+              value={spec ?? ""}
+              onChange={(e) => update({ spec: isSpec(e.target.value) ? e.target.value : null })}
             >
               <option value="">선택</option>
               <option value="40">40</option>
               <option value="60">60</option>
             </select>
+            {showErr(submitted, ev.specError) && <p className="field-msg field-error">{ev.specError}</p>}
           </div>
 
           {/* 2. 전원선 */}
-          <div className="guide-img" style={{ marginTop: 24 }}>
+          <div className="guide-img guide-img-gap">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={asset("/mline/wire-guide.jpg")} alt="전원선 선택 가이드" />
           </div>
@@ -196,204 +204,73 @@ function MlineCalculatorInner({ prices, cafe24 }: Props) {
             <label htmlFor="wiringSelect">전원선 종류</label>
             <select
               id="wiringSelect"
-              className="input"
-              disabled={!spec}
-              value={wireType}
-              onChange={(e) => setWireType(e.target.value as WireType | "")}
+              className={`input ${showErr(submitted, ev.wireError) ? "input-error" : ""}`}
+              value={wire ?? ""}
+              onChange={(e) => update({ wire: isWire(e.target.value) ? e.target.value : null })}
             >
               <option value="">선택 (AS·시공 편의상 10구 또는 혼합형 권장)</option>
               <option value="wire1">전원선 1구(2m)</option>
               <option value="wire10">전원선 10구(10.5m)</option>
               <option value="mixed">혼합형(5개 미만은 낱개형으로 계산)</option>
             </select>
+            {showErr(submitted, ev.wireError) && <p className="field-msg field-error">{ev.wireError}</p>}
           </div>
 
           {/* 3. 길이 */}
-          <div className="guide-img" style={{ marginTop: 24 }}>
+          <div className="guide-img guide-img-gap">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={SAMPLE_IMAGES[connectionType]} alt="설치 방식 샘플" />
+            <img src={SAMPLE_IMAGES[conn]} alt="설치 방식 샘플" />
           </div>
-          <div id="lengthInputsArea" className="fields" style={{ marginTop: 0 }}>
-            {connectionType === "serial" && lengthInput("lengthInput", "length", "전체 길이")}
-            {connectionType === "parallel" && (
-              <>
-                {lengthInput("lengthInputA", "a", "A변 길이")}
-                {lengthInput("lengthInputB", "b", "B변 길이")}
-              </>
-            )}
-            {connectionType === "square" && (
-              <>
-                {lengthInput("lengthInputA", "a", "A변 길이 - 마주보는 2개 변")}
-                {lengthInput("lengthInputB", "b", "B변 길이 - 마주보는 2개 변")}
-              </>
-            )}
+          <div className="fields fields-flush">
+            {LENGTH_LABELS[conn].map((label, i) => (
+              <LengthField
+                key={i}
+                id={`len-${i}`}
+                label={label}
+                value={inputs[i] ?? ""}
+                placeholder="100mm 단위 (예: 2,800)"
+                onChange={(v) => update({ inputs: inputs.map((p, j) => (j === i ? v : p)) })}
+                onBlur={() => setTouched((t) => Object.assign([...t], { [i]: !!inputs[i] }))}
+                onEnter={openResult}
+                error={showErr(touched[i] || submitted, ev.errors[i] ?? null)}
+              />
+            ))}
           </div>
 
-          <div id="actionButtons" className="actions">
-            <button type="button" className="btn btn-primary" onClick={doCalculate}>
-              계산하기
-            </button>
-            {result && !sheetOpen && (
-              <button type="button" className="btn btn-secondary" onClick={() => setSheetOpen(true)}>
-                계산 결과 다시 보기
-              </button>
-            )}
-            <button type="button" className="btn btn-secondary" onClick={reset}>
-              처음으로
+          <div className="actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={reset}>
+              다시 입력
             </button>
           </div>
         </section>
       )}
 
-      {/* 결과 영역 */}
+      {conn && (
+        <StickyTotal
+          total={model?.total ?? null}
+          summary={model?.summary}
+          message="규격·전원선을 고르고 길이를 입력하면 바로 계산돼요"
+          onOpen={openResult}
+        />
+      )}
+
       <ResultSheet
-        open={sheetOpen && !!result}
-        onClose={() => setSheetOpen(false)}
-        purchase={{ lines: result ? toCartLines(result, prices) : [], map: cafe24, colorDesc: COLOR_DESC_6500 }}
+        open={wantOpen && !!model}
+        onClose={() => setWantOpen(false)}
+        purchase={{ lines: r ? toCartLines(r, prices) : [], map: cafe24, colorDesc: COLOR_DESC_6500 }}
+        shareText={model ? `매립라인조명 계산 결과 · ${won(model.total)}` : undefined}
       >
-        <div className="result">{result && <MlineResultView r={result} prices={prices} />}</div>
+        {model && <ResultView model={model} />}
       </ResultSheet>
     </div>
   );
 }
 
-function NoticeBox({ desc, rows }: { desc: ReactNode; rows: ReactNode[] }) {
-  return (
-    <div className="notice">
-      <div className="notice-title">📏 시공 안내</div>
-      <p>{desc}</p>
-      <div className="notice-rows">
-        {rows.map((row, i) => (
-          <div key={i}>{row}</div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function Notice({ r }: { r: MlineResult }) {
-  const n = r.notice;
-  if (!n) return null;
-  if (n.kind === "serial") {
-    return (
-      <NoticeBox
-        desc="수월한 시공을 위해 사이드캡 공간(양쪽 5mm, 총 10mm)을 고려하여 다음과 같이 설치 공간을 마련해 주세요."
-        rows={[
-          <>
-            입력하신 길이({fmt(n.L)}mm) + 10mm → <strong>{fmt(n.L + 10)}mm</strong>
-          </>,
-        ]}
-      />
-    );
-  }
-  if (n.kind === "square") {
-    return (
-      <NoticeBox
-        desc={`수월한 시공을 위해 기역자형 길이 ${n.corner}mm를 고려하여 다음과 같이 설치 공간을 마련해 주세요.`}
-        rows={[
-          <>
-            A변(2개): {fmt(n.A)}mm + {fmt(2 * n.corner)}mm → <strong>{fmt(n.aTot)}mm</strong> 각각
-          </>,
-          <>
-            B변(2개): {fmt(n.B)}mm + {fmt(2 * n.corner)}mm → <strong>{fmt(n.bTot)}mm</strong> 각각
-          </>,
-        ]}
-      />
-    );
-  }
-  return (
-    <NoticeBox
-      desc={`수월한 시공을 위해 사이드캡 여유공간(각 변 5mm)과 기역자형 길이 ${n.corner}mm를 고려하여 다음과 같이 설치 공간을 마련해 주세요.`}
-      rows={[
-        <>
-          A변: {fmt(n.A)}mm + {fmt(n.add)}mm → <strong>{fmt(n.aTot)}mm</strong>
-        </>,
-        <>
-          B변: {fmt(n.B)}mm + {fmt(n.add)}mm → <strong>{fmt(n.bTot)}mm</strong>
-        </>,
-      ]}
-    />
-  );
-}
-
-const WIRE_TYPE_LABELS: Record<WireType, string> = {
-  wire1: "전원선 1구(2m)",
-  wire10: "전원선 10구(10.5m)",
-  mixed: "혼합형",
-};
-
-/** 장바구니 품목 → 요약 카드 품목 줄 (공통 접두어 제거) */
-const toItems = (lines: CartLine[], strip: string) =>
-  lines.map((l) => ({
-    name: l.name.startsWith(strip) ? l.name.slice(strip.length) : l.name,
-    qty: l.quantity,
-    amount: l.quantity * l.unitPrice,
-  }));
-
-/** 매립라인조명 계산 결과: 품목·금액 요약 + 시공 안내 + 설치 추가정보 */
-function MlineResultView({ r, prices }: { r: MlineResult; prices: MlinePrices }) {
-  const lines = toCartLines(r, prices);
-  const isLine = (sku: string) => sku === `mline-${r.spec}-corner` || sku.startsWith(`mline-${r.spec}-line-`);
-  const isSmps = (sku: string) => sku.startsWith("mline-smps-");
-  const strip = `매립라인조명 ${r.spec} `;
-  const smpsText = r.smpsCombo.items.map((it) => `${it.cap} W × ${fmt(it.count)}`).join(" + ");
-
-  return (
-    <>
-      <SummaryCard
-        label="총가격"
-        total={r.grandTotal}
-        rows={[
-          { label: "계(매립라인조명)", amount: r.linesSubtotal, items: toItems(lines.filter((l) => isLine(l.sku)), strip), detail: "없음" },
-          { label: "계(부속품)", amount: r.partsSubtotal, items: toItems(lines.filter((l) => !isLine(l.sku) && !isSmps(l.sku)), strip), detail: "없음" },
-          { label: "계(SMPS)", amount: r.smpsSubtotal, items: toItems(lines.filter((l) => isSmps(l.sku)), "SMPS "), detail: "없음" },
-        ]}
-      />
-
-      <Notice r={r} />
-
-      <Section title="설치 추가정보">
-        <div className="kv-list">
-          <KV label="연결 방식" value={CONNECTION_LABELS[r.connectionType]} />
-          <KV label="규격" value={r.spec} />
-          <KV label="전원선 종류" value={WIRE_TYPE_LABELS[r.wireType]} />
-          <KV label="총 소비전력" value={`${r.totalWatt.toFixed(0)} W`} />
-          {r.smps.empty ? (
-            <p className="section-note">라인조명이 없어 전원 공급 불필요</p>
-          ) : (
-            <KV label="권장 SMPS" value={`${smpsText} ${r.smps.overallText}`} />
-          )}
-        </div>
-        {!r.smps.empty && r.smps.groups.length > 0 && (
-          <div className="section-note">
-            {r.smps.groups.map((g, gi) => (
-              <Fragment key={gi}>
-                {g.uses.map((u, ui) => (
-                  <div key={ui}>
-                    SMPS {g.title.replace(/^SMPS /, "").replace(/ × .*/, "")}
-                    {g.uses.length > 1 ? ` #${ui + 1}` : ""} {u}
-                  </div>
-                ))}
-              </Fragment>
-            ))}
-          </div>
-        )}
-        {r.equalize && (
-          <p className="text-warn">
-            조명이 켜지는 속도, SMPS의 효율적인 시공을 위해 <strong>같은 와트수</strong>로 세팅해드립니다.
-          </p>
-        )}
-      </Section>
-    </>
-  );
-}
-
 /**
- * 링크로 새로 들어올 때마다 처음 화면(방식 선택)부터 시작한다.
- * cacheComponents 사용 시 Next.js가 떠난 페이지의 상태를 보존하므로 bfcacheId를 key로 써서 초기화한다.
- * (브라우저 뒤로/앞으로 가기에서는 bfcacheId가 그대로라 입력하던 상태가 유지된다)
+ * 링크로 새로 들어올 때마다 처음 화면부터 시작하고, 주소에 입력값이 있으면 그 값으로 채운다.
+ * (브라우저 뒤로/앞으로 가기에서는 입력하던 상태가 유지된다)
  */
 export default function MlineCalculator(props: Props) {
-  const { bfcacheId } = useRouter();
-  return <MlineCalculatorInner key={bfcacheId} {...props} />;
+  const { key, hydrated } = useCalcKey();
+  return <MlineCalculatorInner key={key} {...props} fromUrl={hydrated} />;
 }

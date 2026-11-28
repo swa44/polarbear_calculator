@@ -15,10 +15,11 @@ export default async function Page() {
 
   return (
     <TubeCalculator
-      title="남영 디밍T5 자동계산기"
+      title="남영 디밍 T5 자동계산기"
       product={product}
       cafe24={cafe24}
       addons={addonsFrom(prices, tubeAddonDefs("t5-namyoung", { cords: false }))}
+      compare={[{ label: "누빔 T5", path: "/t5nu" }, { label: "T3", path: "/t3" }]}
       intro={{ kind: "image", src: asset("/t5/t5nammain.webp"), alt: "남영 디밍 T5 설명 이미지" }}
     />
   );
