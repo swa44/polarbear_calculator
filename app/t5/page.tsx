@@ -20,7 +20,7 @@ export default async function Page() {
       cafe24={cafe24}
       addons={addonsFrom(prices, tubeAddonDefs("t5-namyoung-basic", { cords: false }))}
       compare={[{ label: "남영 디밍 T5", path: "/t5dim" }, { label: "누빔 T5", path: "/t5nu" }, { label: "T3", path: "/t3" }]}
-      intro={{ kind: "image", src: asset("/t5/t5nammain.webp"), alt: "남영 T5 설명 이미지" }}
+      intro={{ kind: "image", src: asset("/t5/t5main.webp"), alt: "남영 T5 설명 이미지" }}
     />
   );
 }
