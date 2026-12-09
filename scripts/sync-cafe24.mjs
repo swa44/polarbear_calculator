@@ -54,7 +54,7 @@ function colorOf(label) {
 }
 
 // 계산기 sku → 카페24 상품번호 + 옵션명 조건
-const PRODUCTS = { namyoungT5: 259, namyoungT5Acc: 291, nubimT5: 251, nubimT5Acc: 293, t3: 254, t3Acc: 295, bar12: 116, acc12: 184, smps12: 118, bar24: 167, acc24: 117, smps24: 185, mline: 120, mlineAcc: 121 };
+const PRODUCTS = { namyoungT5: 259, namyoungT5Acc: 291, namyoungBasicT5: 54, nubimT5: 251, nubimT5Acc: 293, t3: 254, t3Acc: 295, bar12: 116, acc12: 184, smps12: 118, bar24: 167, acc24: 117, smps24: 185, mline: 120, mlineAcc: 121 };
 const ACC = {
   "clip-screw": (s) => s.includes("고정클립(피스형)"),
   "clip-tape": (s) => s.includes("고정클립(양면테이프형)"),
@@ -67,17 +67,20 @@ function rule(sku) {
   let m;
   // 양방향 연결잭 (구매 확인창 추가 품목)
   const JACK = { 30: "30cm", 60: "60cm", 120: "1.2M" };
-  const ACC_PRODUCT = { "t5-namyoung": PRODUCTS.namyoungT5Acc, "t5-nubim": PRODUCTS.nubimT5Acc, t3: PRODUCTS.t3Acc };
-  if ((m = sku.match(/^(t5-namyoung|t5-nubim|t3)-jack-(\d+)$/))) return [ACC_PRODUCT[m[1]], (s) => s === `양방향연결잭 ${JACK[m[2]]}`];
+  // 남영 T5(일반) 부속은 디밍 T5 부속 상품(291)과 같음
+  const ACC_PRODUCT = { "t5-namyoung": PRODUCTS.namyoungT5Acc, "t5-namyoung-basic": PRODUCTS.namyoungT5Acc, "t5-nubim": PRODUCTS.nubimT5Acc, t3: PRODUCTS.t3Acc };
+  if ((m = sku.match(/^(t5-namyoung-basic|t5-namyoung|t5-nubim|t3)-jack-(\d+)$/))) return [ACC_PRODUCT[m[1]], (s) => s === `양방향연결잭 ${JACK[m[2]]}`];
   // 센서·스위치
   if (sku === "t3-sensor-mw") return [PRODUCTS.t3Acc, (s) => s === "누빔T3 호환 마이크로파센서"];
   if (sku === "t5-nubim-switch") return [PRODUCTS.nubimT5Acc, (s) => s === "누빔T5 호환 전원스위치"];
   if (sku === "t5-nubim-sensor") return [PRODUCTS.nubimT5Acc, (s) => s === "누빔T5 호환 동작감지센서"];
-  // 전원코드 (누빔 T5·T3만, 남영 디밍은 없음)
+  // 전원코드 (누빔 T5·T3만, 남영 T5는 일반·디밍 모두 없음)
   if ((m = sku.match(/^(t5-nubim|t3)-cord-(150|300)(-sw)?$/))) {
     const label = `전원코드 ${m[2] === "150" ? "1.5M" : "3M"}${m[3] ? "(중간스위치)" : ""}`;
     return [ACC_PRODUCT[m[1]], (s) => s === label];
   }
+  // 남영 T5(일반) 옵션명: "5W 300mm 전구색(3000K)"
+  if ((m = sku.match(/^t5-namyoung-basic-(\d+)$/))) return [PRODUCTS.namyoungBasicT5, (s) => s.includes(` ${m[1]}mm `)];
   if ((m = sku.match(/^t5-namyoung-(\d+)$/))) return [PRODUCTS.namyoungT5, (s) => s.startsWith(`${m[1]}mm `)];
   if ((m = sku.match(/^t5-nubim-(\d+)$/))) return [PRODUCTS.nubimT5, (s) => s.startsWith(`${m[1]}mm `)];
   if ((m = sku.match(/^t3-(\d+)$/))) return [PRODUCTS.t3, (s) => s.startsWith(`${m[1]}mm `)];
@@ -121,27 +124,44 @@ for (const no of Object.values(PRODUCTS)) {
 
 // 2) 계산기 품목과 연결
 const skus = await supabase("calculator_products?select=sku,name,price&order=calculator,sort_order");
+// 색온도별 단가 품목 (예: t5-namyoung-basic-300-6500k = 300mm 주광색 단가). lib/products.ts COLOR_SKU_SUFFIX 와 같게
+const COLOR_SUFFIX = { "3000k": "전구색", "3500k": "전주백색", "4000k": "주백색", "6500k": "주광색" };
+const skuSet = new Set(skus.map((p) => p.sku));
+function colorSku(sku) {
+  const m = sku.match(/^(.+)-(3000k|3500k|4000k|6500k)$/);
+  return m && skuSet.has(m[1]) ? { base: m[1], color: COLOR_SUFFIX[m[2]] } : null;
+}
+/** 기본 품목 단가에서 뺄 색온도 (따로 단가 행이 있는 색온도) */
+const ownColors = {};
+for (const p of skus) {
+  const c = colorSku(p.sku);
+  if (c) (ownColors[c.base] ??= []).push(c.color);
+}
 const rows = [];
 const priceUpdates = [];
 const problems = [];
 for (const p of skus) {
-  const r = rule(p.sku);
+  const cs = colorSku(p.sku);
+  const r = rule(cs ? cs.base : p.sku);
   if (!r) {
     problems.push(`${p.sku}: 연결 규칙 없음`);
     continue;
   }
   const [no, pred] = r;
-  const found = options[no].filter((o) => pred(o.label));
+  let found = options[no].filter((o) => pred(o.label));
+  // 색온도별 단가 행은 단가만 맞춘다 (장바구니 옵션 매핑은 기본 품목 sku 에 색온도별로 들어감)
+  if (cs) found = found.filter((o) => colorOf(o.label) === cs.color);
   if (!found.length) {
     problems.push(`${p.sku}: 카페24 ${no}에서 옵션을 못 찾음`);
     continue;
   }
-  for (const o of found) {
+  const priced = cs ? found : found.filter((o) => !(ownColors[p.sku] ?? []).includes(colorOf(o.label)));
+  for (const o of cs ? [] : found) {
     rows.push({ sku: p.sku, color: colorOf(o.label), product_no: no, variant_code: o.code, option_label: o.label, price: o.price, selling: o.selling, updated_at: new Date().toISOString() });
   }
-  const prices = [...new Set(found.filter((o) => o.selling).map((o) => o.price))];
+  const prices = [...new Set(priced.filter((o) => o.selling).map((o) => o.price))];
   if (prices.length > 1) problems.push(`${p.sku}: 색온도별 가격이 다름 (${prices.join(", ")}) → 가장 낮은 값 사용`);
-  const price = Math.min(...(prices.length ? prices : found.map((o) => o.price)));
+  const price = Math.min(...(prices.length ? prices : priced.map((o) => o.price)));
   if (price <= 0) {
     problems.push(`${p.sku}: 카페24 판매가가 ${price.toLocaleString()}원 → 단가 반영 안 함 (카페24 옵션 가격 확인 필요)`);
     continue;

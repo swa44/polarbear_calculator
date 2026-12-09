@@ -22,7 +22,7 @@ export default async function Page() {
         ...tubeAddonDefs("t3"),
         { sku: "t3-sensor-mw", name: "마이크로파센서", group: SENSOR_GROUP },
       ])}
-      compare={[{ label: "남영 디밍 T5", path: "/t5" }, { label: "누빔 T5", path: "/t5nu" }]}
+      compare={[{ label: "남영 T5", path: "/t5" }, { label: "남영 디밍 T5", path: "/t5dim" }, { label: "누빔 T5", path: "/t5nu" }]}
       intro={{ kind: "image", src: asset("/t3/t3main.webp"), alt: "T3 설명 이미지" }}
     />
   );

@@ -74,7 +74,7 @@ export async function getCafe24Map(calculator: string): Promise<Cafe24Map> {
 export type AddonDef = { sku: string; name: string; group: string };
 export type Addon = AddonDef & { unitPrice: number };
 
-/** T5·T3 구매 확인창에서 고르는 부속 (sku 접두사: t5-namyoung, t5-nubim, t3). 남영 디밍은 전원코드 없이 */
+/** T5·T3 구매 확인창에서 고르는 부속 (sku 접두사: t5-namyoung-basic, t5-namyoung, t5-nubim, t3). 남영 T5(일반·디밍)는 전원코드 없이 */
 export function tubeAddonDefs(prefix: string, { cords = true } = {}): AddonDef[] {
   const jack = "양방향 연결잭";
   const cord = "전원코드";
@@ -103,13 +103,21 @@ export function addonsFrom(prices: PriceMap, defs: AddonDef[]): Addon[] {
 
 const pick = (prices: PriceMap, sku: string, fallback: number) => prices[sku] ?? fallback;
 
+/** 색온도별 단가 sku 접미사 (예: t5-namyoung-basic-300-6500k = 300mm 주광색 단가) */
+export const COLOR_SKU_SUFFIX: Record<string, string> = { 전구색: "3000k", 전주백색: "3500k", 주백색: "4000k", 주광색: "6500k" };
+
 export function applyTubePrices(product: TubeProduct, prices: PriceMap): TubeProduct {
   return {
     ...product,
-    sizes: product.sizes.map((s) => ({
-      ...s,
-      price: pick(prices, `${product.skuPrefix}-${s.label}`, s.price),
-    })),
+    sizes: product.sizes.map((s) => {
+      const sku = `${product.skuPrefix}-${s.label}`;
+      const colorPrices = s.colorPrices
+        ? Object.fromEntries(
+            Object.entries(s.colorPrices).map(([c, p]) => [c, pick(prices, `${sku}-${COLOR_SKU_SUFFIX[c]}`, p)]),
+          )
+        : undefined;
+      return { ...s, price: pick(prices, sku, s.price), ...(colorPrices && { colorPrices }) };
+    }),
   };
 }
 

@@ -49,7 +49,8 @@ export function buildPurchase(lines: CartLine[], map: Cafe24Map, color: string |
       if (!hasColor || color) missing.push(l);
       continue;
     }
-    items.push({ ...l, color: hasColor ? (color as string) : "" });
+    const unitPrice = (color && l.colorPrices?.[color]) || l.unitPrice;
+    items.push({ ...l, unitPrice, color: hasColor ? (color as string) : "" });
     const prev = byCode.get(v.variantCode);
     if (prev) prev[2] += l.quantity;
     else byCode.set(v.variantCode, [v.productNo, v.variantCode, l.quantity]);

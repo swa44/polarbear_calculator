@@ -6,6 +6,8 @@ export type CartLine = {
   name: string;
   quantity: number;
   unitPrice: number;
+  /** 색온도별 단가가 다른 품목만 (예: 남영 T5 300mm 주광색). 없으면 unitPrice */
+  colorPrices?: Record<string, number>;
 };
 
 export function cartTotal(lines: CartLine[]): number {

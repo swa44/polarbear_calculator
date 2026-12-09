@@ -23,7 +23,7 @@ export default async function Page() {
         { sku: "t5-nubim-switch", name: "전원스위치", group: SENSOR_GROUP },
         { sku: "t5-nubim-sensor", name: "동작감지센서", group: SENSOR_GROUP },
       ])}
-      compare={[{ label: "남영 디밍 T5", path: "/t5" }, { label: "T3", path: "/t3" }]}
+      compare={[{ label: "남영 T5", path: "/t5" }, { label: "남영 디밍 T5", path: "/t5dim" }, { label: "T3", path: "/t3" }]}
       intro={{ kind: "image", src: asset("/t5nu/t5numain.webp"), alt: "누빔 T5 설명 이미지" }}
     />
   );

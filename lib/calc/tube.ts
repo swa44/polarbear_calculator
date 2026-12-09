@@ -12,6 +12,8 @@ export type TubeSize = {
   length: number;
   /** 단가 (원) */
   price: number;
+  /** 색온도별 단가가 다를 때만 (예: { 주광색: 3800 }). 계산 결과 금액은 price 기준, 장바구니 담을 때 색온도 단가 적용 */
+  colorPrices?: Record<string, number>;
 };
 
 export type TubeProduct = {
@@ -174,6 +176,7 @@ export function countsToCartLines(product: TubeProduct, counts: Counts): CartLin
       name: `${product.name} ${s.label}`,
       quantity: counts[s.label],
       unitPrice: s.price,
+      ...(s.colorPrices && { colorPrices: s.colorPrices }),
     }));
 }
 

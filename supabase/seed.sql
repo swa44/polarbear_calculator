@@ -1,11 +1,17 @@
 -- 시드: supabase/products.csv (lib/calc 코드 단가 기준)
 -- 이미 있는 sku 는 건드리지 않는다 (DB에서 수정한 단가·카페24 매핑 보존)
 insert into public.calculator_products (sku, calculator, name, price, sort_order) values
-  ('t5-namyoung-1200', 't5', '남영 디밍 T5 1200', 6700, 0),
-  ('t5-namyoung-900', 't5', '남영 디밍 T5 900', 6200, 1),
-  ('t5-namyoung-600', 't5', '남영 디밍 T5 600', 5800, 2),
-  ('t5-namyoung-400', 't5', '남영 디밍 T5 400', 6100, 3),
-  ('t5-namyoung-300', 't5', '남영 디밍 T5 300', 3800, 4),
+  ('t5-namyoung-basic-1200', 't5', '남영 T5 1200', 6700, 0),
+  ('t5-namyoung-basic-900', 't5', '남영 T5 900', 6200, 1),
+  ('t5-namyoung-basic-600', 't5', '남영 T5 600', 5800, 2),
+  ('t5-namyoung-basic-400', 't5', '남영 T5 400', 6100, 3),
+  ('t5-namyoung-basic-300', 't5', '남영 T5 300', 4800, 4),
+  ('t5-namyoung-basic-300-6500k', 't5', '남영 T5 300 주광색', 3800, 4),
+  ('t5-namyoung-1200', 't5dim', '남영 디밍 T5 1200', 13800, 0),
+  ('t5-namyoung-900', 't5dim', '남영 디밍 T5 900', 13200, 1),
+  ('t5-namyoung-600', 't5dim', '남영 디밍 T5 600', 11500, 2),
+  ('t5-namyoung-400', 't5dim', '남영 디밍 T5 400', 10800, 3),
+  ('t5-namyoung-300', 't5dim', '남영 디밍 T5 300', 9800, 4),
   ('t5-nubim-1500', 't5nu', '누빔 T5 1500', 7200, 5),
   ('t5-nubim-1200', 't5nu', '누빔 T5 1200', 4800, 6),
   ('t5-nubim-900', 't5nu', '누빔 T5 900', 4600, 7),
