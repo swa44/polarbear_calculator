@@ -74,8 +74,8 @@ function rule(sku) {
   if (sku === "t3-sensor-mw") return [PRODUCTS.t3Acc, (s) => s === "누빔T3 호환 마이크로파센서"];
   if (sku === "t5-nubim-switch") return [PRODUCTS.nubimT5Acc, (s) => s === "누빔T5 호환 전원스위치"];
   if (sku === "t5-nubim-sensor") return [PRODUCTS.nubimT5Acc, (s) => s === "누빔T5 호환 동작감지센서"];
-  // 전원코드 (누빔 T5·T3만, 남영 T5는 일반·디밍 모두 없음)
-  if ((m = sku.match(/^(t5-nubim|t3)-cord-(150|300)(-sw)?$/))) {
+  // 전원코드 (누빔 T5·T3·남영 T5 일반. 남영 디밍 T5는 없음)
+  if ((m = sku.match(/^(t5-namyoung-basic|t5-nubim|t3)-cord-(150|300)(-sw)?$/))) {
     const label = `전원코드 ${m[2] === "150" ? "1.5M" : "3M"}${m[3] ? "(중간스위치)" : ""}`;
     return [ACC_PRODUCT[m[1]], (s) => s === label];
   }

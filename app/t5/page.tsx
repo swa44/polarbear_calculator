@@ -18,7 +18,7 @@ export default async function Page() {
       title="남영 T5 자동계산기"
       product={product}
       cafe24={cafe24}
-      addons={addonsFrom(prices, tubeAddonDefs("t5-namyoung-basic", { cords: false }))}
+      addons={addonsFrom(prices, tubeAddonDefs("t5-namyoung-basic"))}
       compare={[{ label: "남영 디밍 T5", path: "/t5dim" }, { label: "누빔 T5", path: "/t5nu" }, { label: "T3", path: "/t3" }]}
       intro={{ kind: "image", src: asset("/t5/t5main.webp"), alt: "남영 T5 설명 이미지" }}
     />

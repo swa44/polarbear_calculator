@@ -74,7 +74,7 @@ export async function getCafe24Map(calculator: string): Promise<Cafe24Map> {
 export type AddonDef = { sku: string; name: string; group: string };
 export type Addon = AddonDef & { unitPrice: number };
 
-/** T5·T3 구매 확인창에서 고르는 부속 (sku 접두사: t5-namyoung-basic, t5-namyoung, t5-nubim, t3). 남영 T5(일반·디밍)는 전원코드 없이 */
+/** T5·T3 구매 확인창에서 고르는 부속 (sku 접두사: t5-namyoung-basic, t5-namyoung, t5-nubim, t3). 남영 디밍 T5는 전원코드 없이 */
 export function tubeAddonDefs(prefix: string, { cords = true } = {}): AddonDef[] {
   const jack = "양방향 연결잭";
   const cord = "전원코드";
